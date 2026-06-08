@@ -1,0 +1,421 @@
+---
+title: "Communication Responsiveness and Relationship Satisfaction in Long-Distance Relationships"
+subtitle: "PSY 120L Reproducible Analysis Report"
+author: "Sookie Zhou"
+date: June,7,2026
+format:
+  html:
+    toc: true
+    number-sections: false
+    theme: cosmo
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+## Study Overview
+
+In this study, we wanted to examine whether perceived communication responsiveness affects relationship satisfaction in long-distance relationships. Specifically, we looked at whether people reported different levels of relationship satisfaction after reading about a partner with either high or low communication responsiveness.
+
+
+## Setup and Software Environment
+
+```{r}
+library(tidyverse)
+library(psych)
+library(afex)
+library(emmeans)
+library(knitr)
+library(ggplot2)
+
+afex_options(type = 3)
+```
+
+## Data Source
+
+At this stage, the goal is to import the dataset using a relative file path and confirm that it loaded correctly.
+
+```{r}
+raw_data <- read_csv("LongDistanceRelationship.csv")
+
+dim(raw_data)
+names(raw_data)
+head(raw_data)
+```
+
+# Variable Preparation and Scale Construction
+
+
+```{r}
+study_vars <- c(
+  "Condition",
+  "MC1",
+  "RAS1", "RAS2", "RAS3", "RAS4", "RAS5", "RAS6", "RAS7",
+  "AAS1", "AAS2", "AAS3", "AAS4", "AAS5", "AAS6",
+  "AAS7", "AAS8", "AAS9", "AAS10", "AAS11", "AAS12",
+  "AAS13", "AAS14", "AAS15", "AAS16", "AAS17", "AAS18",
+  "Age",
+  "Gender",
+  "Relationship_exp",
+  "Relationship_length"
+)
+
+raw_data <- raw_data %>%
+  select(all_of(study_vars)) %>%
+  mutate(
+    across(
+      c(MC1, RAS1:RAS7, AAS1:AAS18, Age, Gender,
+        Relationship_exp, Relationship_length),
+      as.numeric
+    ),
+    Condition = factor(Condition, levels = c("High", "Low")),
+    Relationship_exp = factor(
+      Relationship_exp,
+      levels = c(0, 1),
+      labels = c("No", "Yes")
+    ),
+    Gender = factor(Gender)
+  )
+
+summary(raw_data)
+```
+
+# Relationship Assessment Scale (RAS)
+
+```{r}
+raw_data <- raw_data %>%
+  mutate(
+    RAS4r = 6 - RAS4,
+    RAS7r = 6 - RAS7
+  )
+
+ras_items <- c(
+  "RAS1", "RAS2", "RAS3",
+  "RAS4r",
+  "RAS5", "RAS6",
+  "RAS7r"
+)
+
+raw_data <- raw_data %>%
+  mutate(
+    ras_scale = rowMeans(across(all_of(ras_items)), na.rm = TRUE)
+  )
+
+summary(raw_data$ras_scale)
+mean(is.na(raw_data$ras_scale))
+```
+
+```{r}
+ras_item_df <- raw_data %>%
+  select(all_of(ras_items))
+
+psych::alpha(ras_item_df)
+```
+
+# Adult Attachment Scale (AAS)
+
+
+```{r}
+raw_data <- raw_data %>%
+  mutate(
+    AAS3r  = 6 - AAS3,
+    AAS4r  = 6 - AAS4,
+    AAS7r  = 6 - AAS7,
+    AAS11r = 6 - AAS11,
+    AAS13r = 6 - AAS13,
+    AAS14r = 6 - AAS14,
+    AAS17r = 6 - AAS17
+  )
+
+aas_items <- c(
+  "AAS1", "AAS2", "AAS3r", "AAS4r",
+  "AAS5", "AAS6", "AAS7r", "AAS8",
+  "AAS9", "AAS10", "AAS11r", "AAS12",
+  "AAS13r", "AAS14r", "AAS15", "AAS16",
+  "AAS17r", "AAS18"
+)
+
+raw_data <- raw_data %>%
+  mutate(
+    aas_scale = rowMeans(across(all_of(aas_items)), na.rm = TRUE)
+  )
+
+summary(raw_data$aas_scale)
+mean(is.na(raw_data$aas_scale))
+```
+
+```{r}
+aas_item_df <- raw_data %>%
+  select(all_of(aas_items))
+
+psych::alpha(aas_item_df)
+```
+
+# Attachment Median Split
+
+```{r}
+aas_median <- median(raw_data$aas_scale, na.rm = TRUE)
+aas_median
+
+raw_data <- raw_data %>%
+  mutate(
+    attachment_style = if_else(
+      aas_scale >= aas_median,
+      "Secure",
+      "Insecure"
+    ),
+    attachment_style = factor(
+      attachment_style,
+      levels = c("Secure", "Insecure")
+    )
+  )
+
+raw_data %>%
+  count(attachment_style) %>%
+  kable()
+```
+
+# Descriptive Statistics
+
+
+```{r}
+psych::describe(
+  raw_data %>%
+    select(ras_scale, aas_scale)
+) %>%
+  kable(digits = 2)
+```
+
+```{r}
+raw_data %>%
+  count(Relationship_exp) %>%
+  mutate(percent = round(100 * n / sum(n), 1)) %>%
+  kable()
+```
+
+```{r}
+raw_data %>%
+  count(attachment_style) %>%
+  mutate(percent = round(100 * n / sum(n), 1)) %>%
+  kable()
+```
+
+```{r}
+raw_data %>%
+  count(Gender) %>%
+  mutate(percent = round(100 * n / sum(n), 1)) %>%
+  kable()
+```
+
+```{r}
+raw_data %>%
+  count(Age) %>%
+  mutate(percent = round(100 * n / sum(n), 1)) %>%
+  kable()
+```
+
+```{r}
+raw_data %>%
+  count(Condition) %>%
+  mutate(percent = round(100 * n / sum(n), 1)) %>%
+  kable()
+```
+
+# Correlation Analyses
+
+```{r}
+psych::corr.test(
+  raw_data %>%
+    select(ras_scale, aas_scale, MC1)
+)
+```
+
+# Analysis of Variance (ANOVA)
+
+```{r}
+anova_data <- raw_data %>%
+  filter(
+    !is.na(Condition),
+    !is.na(ras_scale),
+    !is.na(attachment_style),
+    !is.na(Relationship_exp)
+  ) %>%
+  mutate(id = row_number())
+
+dim(anova_data)
+
+table(anova_data$Condition, useNA = "ifany")
+table(anova_data$attachment_style, useNA = "ifany")
+table(anova_data$Relationship_exp, useNA = "ifany")
+```
+
+# ANOVA 1: Communication Responsiveness × Attachment Style
+
+```{r}
+anova_attach <- afex::aov_ez(
+  id = "id",
+  dv = "ras_scale",
+  between = c("Condition", "attachment_style"),
+  data = anova_data
+)
+
+anova_attach
+```
+
+```{r}
+attach_emm <- emmeans(anova_attach, ~ Condition * attachment_style)
+attach_emm
+```
+
+```{r}
+anova_data %>%
+  group_by(Condition, attachment_style) %>%
+  summarise(
+    n = n(),
+    mean_ras = mean(ras_scale, na.rm = TRUE),
+    sd_ras = sd(ras_scale, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  kable(digits = 2)
+```
+
+# Relationship satisfaction interaction plot for attachment style
+
+```{r}
+p_attach_bar <- ggplot(
+  as.data.frame(attach_emm),
+  aes(
+    x = Condition,
+    y = emmean,
+    fill = attachment_style
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.65),
+    width = 0.55,
+    color = "white"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = lower.CL,
+      ymax = upper.CL
+    ),
+    position = position_dodge(width = 0.65),
+    width = 0.12,
+    linewidth = 0.7
+  ) +
+  labs(
+    x = "Communication Responsiveness Condition",
+    y = "Mean Relationship Satisfaction Score",
+    fill = "Attachment Style"
+  ) +
+  scale_fill_manual(
+    values = c("Secure" = "#1b9e77", "Insecure" = "#d95f02")
+  ) +
+  coord_cartesian(
+    ylim = c(1, 7)
+  ) +
+  theme_classic(
+    base_size = 14
+  )
+
+p_attach_bar
+```
+
+# ANOVA 2: Communication Responsiveness × Prior Relationship Experience
+
+```{r}
+anova_exp <- afex::aov_ez(
+  id = "id",
+  dv = "ras_scale",
+  between = c("Condition", "Relationship_exp"),
+  data = anova_data
+)
+
+anova_exp
+```
+
+```{r}
+exp_emm <- emmeans(anova_exp, ~ Condition * Relationship_exp)
+exp_emm
+```
+
+```{r}
+anova_data %>%
+  group_by(Condition, Relationship_exp) %>%
+  summarise(
+    n = n(),
+    mean_ras = mean(ras_scale, na.rm = TRUE),
+    sd_ras = sd(ras_scale, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  kable(digits = 2)
+```
+
+# Relationship satisfaction interaction plot for prior relationship experience
+
+```{r}
+p_exp_bar <- ggplot(
+  as.data.frame(exp_emm),
+  aes(
+    x = Condition,
+    y = emmean,
+    fill = Relationship_exp
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.65),
+    width = 0.55,
+    color = "white"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = lower.CL,
+      ymax = upper.CL
+    ),
+    position = position_dodge(width = 0.65),
+    width = 0.12,
+    linewidth = 0.7
+  ) +
+  labs(
+    x = "Communication Responsiveness Condition",
+    y = "Mean Relationship Satisfaction Score",
+    fill = "Relationship Experience"
+  ) +
+  scale_fill_manual(
+    values = c("No" = "#c0517f", "Yes" = "#6b8ec6")
+  ) +
+  coord_cartesian(
+    ylim = c(1, 5)
+  ) +
+  theme_classic(
+    base_size = 14
+  )
+
+p_exp_bar
+```
+
+# Save Figures
+
+```{r}
+ggsave(
+  filename = "Figure1_Attachment_Style.png",
+  plot = p_attach_bar,
+  width = 7,
+  height = 5,
+  dpi = 300
+)
+
+ggsave(
+  filename = "Figure2_Prior_LDR_Experience.png",
+  plot = p_exp_bar,
+  width = 7,
+  height = 5,
+  dpi = 300
+)
+```
+
+# Results Summary
+The results showed that communication responsiveness had the strongest effect on relationship satisfaction. Participants in the high responsiveness condition reported higher relationship satisfaction than those in the low responsiveness condition.
+
+
